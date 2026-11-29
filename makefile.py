@@ -40,6 +40,7 @@ def build() -> Path:
             "-Werror",
             "-pedantic",
             str(ROOT / "src" / "gnuchan_plymouth.c"),
+            str(ROOT / "src" / "gnuchan_lang.c"),
             "-o",
             str(binary),
             "-lpng",

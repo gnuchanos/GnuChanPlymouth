@@ -16,6 +16,8 @@
 #include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "gnuchan_lang.h"
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 
@@ -694,6 +696,9 @@ static void blend_pixel(Framebuffer *fb, uint32_t x, uint32_t y,
     uint32_t red_max = (UINT32_C(1) << fb->variable.red.length) - 1;
     uint32_t green_max = (UINT32_C(1) << fb->variable.green.length) - 1;
     uint32_t blue_max = (UINT32_C(1) << fb->variable.blue.length) - 1;
+    if (red_max == 0) red_max = 255;
+    if (green_max == 0) green_max = 255;
+    if (blue_max == 0) blue_max = 255;
     uint8_t previous_red = (uint8_t)(
         ((previous >> fb->variable.red.offset) & red_max) * 255 / red_max);
     uint8_t previous_green = (uint8_t)(
@@ -965,8 +970,64 @@ static int probe_drm_device(const char *path)
     return 0;
 }
 
+
+static void read_theme_color(char *out, size_t size) {
+    const char *paths[4];
+    char p0[1024], p1[1024], p2[1024];
+    const char *xdg=getenv("XDG_CONFIG_HOME"), *home=getenv("HOME");
+    int n=0;
+    if(xdg&&*xdg){ snprintf(p0,sizeof(p0),"%s/GnuChanSettings/system.conf",xdg); paths[n++]=p0; }
+    if(home&&*home){ snprintf(p1,sizeof(p1),"%s/.config/GnuChanSettings/system.conf",home); paths[n++]=p1; }
+    snprintf(p2,sizeof(p2),"/etc/GnuChanSettings/system.conf"); paths[n++]=p2;
+    out[0]='\0';
+    for(int i=0;i<n;i++){
+        FILE *f=fopen(paths[i],"r"); if(!f) continue; char line[512];
+        while(fgets(line,sizeof(line),f)){
+            char *q=line; while(*q==' '||*q=='\t') q++;
+            if(strncmp(q,"ThemeColor",10)!=0) continue;
+            char *eq=strchr(q,'='); if(!eq) continue;
+            char *v=eq+1; while(*v==' '||*v=='\t'||*v=='"'||*v=='\'') v++;
+            size_t m=strcspn(v," \t\r\n\"'#;,"); if(m>0 && m<size){ memcpy(out,v,m); out[m]='\0'; }
+            break;
+        }
+        fclose(f);
+        if(out[0]) return;
+    }
+}
+
+static void try_themed_asset(char *path, size_t size, const char *theme) {
+    if(!path[0] || !theme[0]) return;
+    char candidate[1024];
+    const char *dot=strrchr(path,'.');
+    if(dot){
+        size_t base=(size_t)(dot-path);
+        if(base+strlen(theme)+2+strlen(dot) < sizeof(candidate)){
+            memcpy(candidate,path,base); candidate[base]='\0';
+            snprintf(candidate+base,sizeof(candidate)-base,"-%s%s",theme,dot);
+            if(access(candidate,R_OK)==0){ snprintf(path,size,"%.*s",(int)(size-1),candidate); return; }
+        }
+    }
+    /* Also try <dir>/bg-<Theme>.png style */
+    char *slash=strrchr(path,'/');
+    if(slash){
+        size_t dir=(size_t)(slash-path+1);
+        if(dir+strlen(theme)+8 < sizeof(candidate)){
+            memcpy(candidate,path,dir); candidate[dir]='\0';
+            snprintf(candidate+dir,sizeof(candidate)-dir,"bg-%s.png",theme);
+            if(access(candidate,R_OK)==0){ snprintf(path,size,"%.*s",(int)(size-1),candidate); }
+        }
+    }
+}
+
+static void apply_system_theme_assets(Config *config) {
+    char theme[64]; read_theme_color(theme,sizeof(theme));
+    if(!theme[0]) return;
+    try_themed_asset(config->background, sizeof(config->background), theme);
+    try_themed_asset(config->logo, sizeof(config->logo), theme);
+}
 int main(int argc, char **argv)
 {
+    gnuchan_lang_init();
     const char *config_dir;
     const char *sysfs_root;
     const char *cmdline_path;
@@ -1057,6 +1118,7 @@ int main(int argc, char **argv)
         return 1;
     if (duration_override != 0)
         config.duration_ms = duration_override;
+    apply_system_theme_assets(&config);
 
     Image background = {0};
     Image logo = {0};
