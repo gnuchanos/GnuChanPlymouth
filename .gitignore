@@ -2,3 +2,8 @@ __pycache__/
 _build/
 *.pyc
 *.pyo
+
+# Common artifacts
+*.o
+*.obj
+*.debug

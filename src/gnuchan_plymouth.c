@@ -755,43 +755,40 @@ static void draw_image(Framebuffer *fb, const Image *image, bool contain,
     }
 }
 
-static void draw_dot(Framebuffer *fb, int center_x, int center_y, int radius,
-                     unsigned brightness)
+static void draw_progress_segment(Framebuffer *fb, int x, int y,
+                                  int width, int height, unsigned brightness)
 {
-    const unsigned red = 110;
-    const unsigned green = 45;
-    const unsigned blue = 210;
     uint8_t color[4] = {
-        (uint8_t)(red * brightness / 255),
-        (uint8_t)(green * brightness / 255),
-        (uint8_t)(blue * brightness / 255),
+        (uint8_t)(110 * brightness / 255),
+        (uint8_t)(45 * brightness / 255),
+        (uint8_t)(210 * brightness / 255),
         255
     };
-    int radius_squared = radius * radius;
-    for (int y = -radius; y <= radius; ++y) {
-        for (int x = -radius; x <= radius; ++x) {
-            if (x * x + y * y <= radius_squared &&
-                center_x + x >= 0 && center_y + y >= 0)
-                blend_pixel(fb, (uint32_t)(center_x + x),
-                            (uint32_t)(center_y + y), color);
+    for (int row = 0; row < height; ++row) {
+        for (int column = 0; column < width; ++column) {
+            int pixel_x = x + column;
+            int pixel_y = y + row;
+            if (pixel_x >= 0 && pixel_x < (int)fb->variable.xres &&
+                pixel_y >= 0 && pixel_y < (int)fb->variable.yres)
+                blend_pixel(fb, (uint32_t)pixel_x, (uint32_t)pixel_y, color);
         }
     }
 }
 
-static void restore_background_patch(Framebuffer *fb, const Image *background,
-                                     int center_x, int center_y, int radius)
+static void restore_background_rect(Framebuffer *fb, const Image *background,
+                                    int x, int y, int width, int height)
 {
-    for (int y = -radius; y <= radius; ++y) {
-        int screen_y = center_y + y;
+    if (width <= 0 || height <= 0)
+        return;
+    for (int row = 0; row < height; ++row) {
+        int screen_y = y + row;
         if (screen_y < 0 || screen_y >= (int)fb->variable.yres)
             continue;
         uint32_t source_y =
             (uint32_t)((uint64_t)screen_y * background->height /
                        fb->variable.yres);
-        for (int x = -radius; x <= radius; ++x) {
-            if (x * x + y * y > radius * radius)
-                continue;
-            int screen_x = center_x + x;
+        for (int column = 0; column < width; ++column) {
+            int screen_x = x + column;
             if (screen_x < 0 || screen_x >= (int)fb->variable.xres)
                 continue;
             uint32_t source_x =
@@ -816,20 +813,36 @@ static void draw_frame(Framebuffer *fb, const Image *background,
         draw_image(fb, logo, true, 0.5f, 0.39f, 0.42f, 0.36f);
     }
 
-    int radius = (int)(fb->variable.yres / 130);
-    if (radius < 4)
-        radius = 4;
-    if (radius > 12)
-        radius = 12;
-    int spacing = radius * 4;
     int center_x = (int)fb->variable.xres / 2;
     int center_y = (int)(fb->variable.yres * 0.72);
-    for (unsigned index = 0; index < 3; ++index) {
-        unsigned phase = (frame + index * 6) % 18;
-        unsigned distance = phase <= 9 ? phase : 18 - phase;
-        int dot_x = center_x + ((int)index - 1) * spacing;
-        restore_background_patch(fb, background, dot_x, center_y, radius);
-        draw_dot(fb, dot_x, center_y, radius, 80 + distance * 19);
+    int segment_width = (int)(fb->variable.xres / 52);
+    if (segment_width < 8)
+        segment_width = 8;
+    if (segment_width > 20)
+        segment_width = 20;
+    int segment_gap = segment_width / 3;
+    int segment_height = (int)(fb->variable.yres / 100);
+    if (segment_height < 6)
+        segment_height = 6;
+    if (segment_height > 14)
+        segment_height = 14;
+    const unsigned segment_count = 12;
+    int bar_width = (int)segment_count * segment_width +
+                    ((int)segment_count - 1) * segment_gap;
+    int first_x = center_x - bar_width / 2;
+    int top_y = center_y - segment_height / 2;
+    for (unsigned index = 0; index < segment_count; ++index) {
+        int segment_x = first_x + (int)index * (segment_width + segment_gap);
+        unsigned phase = (frame + index * 3) % (segment_count * 3);
+        unsigned distance = phase <= segment_count * 3 / 2
+                                ? phase
+                                : segment_count * 3 - phase;
+        if (distance > 9)
+            distance = 9;
+        restore_background_rect(fb, background, segment_x, top_y,
+                                segment_width, segment_height);
+        draw_progress_segment(fb, segment_x, top_y, segment_width,
+                              segment_height, 80 + distance * 19);
     }
 }
 
