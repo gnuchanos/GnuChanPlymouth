@@ -1,6 +1,11 @@
 [Unit]
 Description=GnuChanPlymouth boot animation
 After=systemd-modules-load.service gnuchan-gpu-select.service
+# Live boot menu appends nosplash to skip the boot animation (and to avoid
+# leaving the framebuffer in a bad state on VMs/QEMU). Also skip when no DRM
+# device is present.
+ConditionKernelCommandLine=!nosplash
+ConditionPathExistsGlob=/dev/dri/card*
 
 [Service]
 Type=oneshot
