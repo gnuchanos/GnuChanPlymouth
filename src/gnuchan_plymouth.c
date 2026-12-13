@@ -338,19 +338,11 @@ static void close_framebuffer(Framebuffer *framebuffer)
 {
     if (framebuffer->fd < 0)
         return;
+    /* Do NOT restore the previous CRTC/mode on exit. Restoring can blank the
+     * display on live boot (no previous VT content to restore to), which leaves
+     * a black screen until the display manager takes over. Xorg will modeset
+     * when it starts. */
     if (framebuffer->drm_fb_id != 0) {
-        if (framebuffer->saved_crtc != NULL) {
-            uint32_t connector = framebuffer->drm_connector_id;
-            bool had_mode = framebuffer->saved_crtc->mode_valid;
-            if (drmModeSetCrtc(
-                    framebuffer->fd, framebuffer->drm_crtc_id,
-                    had_mode ? framebuffer->saved_crtc->buffer_id : 0,
-                    framebuffer->saved_crtc->x, framebuffer->saved_crtc->y,
-                    had_mode ? &connector : NULL, had_mode ? 1 : 0,
-                    had_mode ? &framebuffer->saved_crtc->mode : NULL) != 0)
-                fprintf(stderr, "GnuChanPlymouth: could not restore previous "
-                                "DRM mode: %s\n", strerror(errno));
-        }
         drmModeRmFB(framebuffer->fd, framebuffer->drm_fb_id);
     }
     if (framebuffer->memory != NULL && framebuffer->memory != MAP_FAILED)
@@ -1119,7 +1111,7 @@ int main(int argc, char **argv)
     if (!detect_gpu(sysfs_root, cmdline_path,
                     gpu, sizeof(gpu))) {
         report_error("could not detect a supported Intel, AMD, or NVIDIA GPU");
-        return 1;
+        return 0;
     }
     if (detect_only) {
         puts(gpu);
@@ -1128,7 +1120,7 @@ int main(int argc, char **argv)
 
     Config config;
     if (!load_config(config_dir, gpu, &config))
-        return 1;
+        return 0;
     if (duration_override != 0)
         config.duration_ms = duration_override;
     apply_system_theme_assets(&config);
@@ -1136,10 +1128,10 @@ int main(int argc, char **argv)
     Image background = {0};
     Image logo = {0};
     if (!load_png(config.background, &background))
-        return 1;
+        return 0;
     if (!load_png(config.logo, &logo)) {
         free_image(&background);
-        return 1;
+        return 0;
     }
 
     Framebuffer framebuffer = {.fd = -1};
@@ -1148,7 +1140,7 @@ int main(int argc, char **argv)
                           &framebuffer)) {
         free_image(&background);
         free_image(&logo);
-        return 1;
+        return 0;
     }
 
     fprintf(stderr, "GnuChanPlymouth: %s profile, %ux%u framebuffer, %u ms\n",
